@@ -15,7 +15,7 @@
 //	The scrubber removes metadata without re-encoding (JPEG, PNG, WebP,
 //	GIF, OOXML, ODF), keeps colour profiles and orientation, and verifies
 //	the result: image data byte-identical and pixels decode the same.
-//	v1.1: MP4 / MOV / HEIC (ISO-BMFF) read + in-place scrub, OSINT
+//	MP4 / MOV / HEIC (ISO-BMFF) read + in-place scrub, OSINT
 //	linking across files (shared serials, owners, documents, places) with
 //	a capture timeline, a CI publishing policy gate, and metadata compare.
 //	Files are only written when --scrub is given.
@@ -42,7 +42,7 @@ const TAGLINE = "Metadata Reader & Scrubber"
 
 const SUBLINE = "EXIF · GPS · Video/HEIC · Office · Scrub · OSINT Links · CI Policy · Compare"
 
-const VERSION = "1.1"
+const VERSION = "1.0"
 
 const AUTHOR = "khaled.s.haddad"
 
