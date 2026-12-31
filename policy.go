@@ -95,7 +95,10 @@ func loadPolicy(arg string) (*policy, error) {
 }
 
 type violation struct {
-	File, Rule, Level, Message string
+	File    string `json:"file"`
+	Rule    string `json:"rule"`
+	Level   string `json:"level"`
+	Message string `json:"message"`
 }
 
 // action returns the last matching rule's action (later lines win).
@@ -114,7 +117,10 @@ func (p *policy) action(rule string) string {
 // whose evidence only consists of allowed TAG=value pairs.
 func (p *policy) evaluate(m *Meta) []violation {
 	var out []violation
-	for _, f := range m.Findings {
+	if m.Unknown {
+		return []violation{{m.Path, "UNREADABLE", "error", "not a format this tool reads: nothing was checked"}}
+	}
+	for _, f := range m.all {
 		if p.exempt(m, f) {
 			continue
 		}
@@ -132,30 +138,34 @@ func (p *policy) evaluate(m *Meta) []violation {
 	return out
 }
 
+// exempt: every piece of evidence is a TAG=value the policy allows.
 func (p *policy) exempt(m *Meta, f Finding) bool {
-	if len(p.allowValues) == 0 {
+	if len(p.allowValues) == 0 || len(f.parts) == 0 {
 		return false
 	}
-	any := false
-	for _, t := range m.Tags {
-		short := t.Name + "=" + trunc(strings.ReplaceAll(t.Value, "\n", " "), 60)
-		if !strings.Contains(f.Evidence, short) {
-			continue
+	for _, part := range f.parts {
+		allowed := false
+		for _, t := range m.Tags {
+			re := p.allowValues[strings.ToLower(t.Name)]
+			if part == t.Name+"="+trunc(strings.ReplaceAll(t.Value, "\n", " "), 60) {
+				if re == nil || !re.MatchString(t.Value) {
+					return false
+				}
+				allowed = true
+			}
 		}
-		any = true
-		re := p.allowValues[strings.ToLower(t.Name)]
-		if re == nil || !re.MatchString(t.Value) {
+		if !allowed {
 			return false
 		}
 	}
-	return any
+	return true
 }
 
 func printViolations(vs []violation, files int, format string) {
 	switch format {
 	case "github":
 		for _, v := range vs {
-			fmt.Printf("::%s file=%s,title=%s::%s\n", v.Level, v.File, v.Rule, strings.ReplaceAll(v.Message, "\n", " "))
+			fmt.Printf("::%s file=%s,title=%s::%s\n", v.Level, v.File, v.Rule, strings.ReplaceAll(strings.ReplaceAll(v.Message, "%", "%25"), "\n", " "))
 		}
 		return
 	case "plain":

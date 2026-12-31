@@ -88,6 +88,9 @@ func scrubJPEG(b []byte, m *Meta) (scrubResult, error) {
 		}
 		out = append(out, b[s.start:s.end]...)
 	}
+	if n := len(segs); n > 0 && len(bytes.Trim(b[segs[n-1].end:], "\x00")) > 0 {
+		r.Removed = append(r.Removed, fmt.Sprintf("data behind the image, for example a second picture or film (%s)", humanBytes(len(b)-segs[n-1].end)))
+	}
 	r.Out = out
 	return r, nil
 }
@@ -432,8 +435,11 @@ func scrubFile(p, outPath string, inPlace bool) (*Meta, scrubResult, error) {
 		return m, r, err
 	}
 	switch {
-	case inPlace:
+	case inPlace: // behind a link, the file itself is replaced
 		outPath = p
+		if real, err := filepath.EvalSymlinks(p); err == nil {
+			outPath = real
+		}
 	case outPath == "":
 		outPath = cleanName(p)
 	}

@@ -141,7 +141,11 @@ func parsePDF(b []byte, m *Meta) {
 		}
 	}
 	m.Blocks = append(m.Blocks, fmt.Sprintf("%d stream(s), %d metadata/object stream(s) inflated", streams, inflated))
-	if c := bytes.Count(b, []byte("%%EOF")); c > 1 {
+	c := bytes.Count(b, []byte("%%EOF"))
+	if bytes.Contains(b[:min(len(b), 2048)], []byte("/Linearized")) {
+		c-- // a file prepared for the web has one more end mark, not one more version
+	}
+	if c > 1 {
 		m.add("PDF", "", "IncrementalUpdates", fmt.Sprintf("%d revisions (earlier versions remain inside the file)", c))
 	}
 }

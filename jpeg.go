@@ -61,7 +61,7 @@ var jpegMarkerName = map[byte]string{0xC0: "SOF0", 0xC1: "SOF1", 0xC2: "SOF2", 0
 type jpegSeg struct {
 	marker byte
 	start  int // offset of the 0xFF
-	end    int // offset after the segment (for SOS: end of file)
+	end    int // offset after the segment (for SOS: end of the picture)
 	data   []byte
 }
 
@@ -92,7 +92,7 @@ func jpegSegments(b []byte) ([]jpegSeg, error) {
 		}
 		s := jpegSeg{mk, i, i + 2 + n, b[i+4 : i+2+n]}
 		if mk == 0xDA {
-			s.end = len(b)
+			s.end = jpegEnd(b, s.end)
 			out = append(out, s)
 			return out, nil
 		}
@@ -100,6 +100,59 @@ func jpegSegments(b []byte) ([]jpegSeg, error) {
 		i += 2 + n
 	}
 	return out, errors.New("no SOS marker — truncated JPEG")
+}
+
+// jpegEnd finds the end marker of the picture whose first scan starts at i.
+func jpegEnd(b []byte, i int) int {
+	for i+1 < len(b) {
+		k := bytes.IndexByte(b[i:], 0xFF)
+		if k < 0 || i+k+1 >= len(b) {
+			break
+		}
+		i += k
+		switch mk := b[i+1]; {
+		case mk == 0xD9:
+			return i + 2
+		case mk == 0xFF:
+			i++
+		case mk == 0 || mk >= 0xD0 && mk <= 0xD7:
+			i += 2
+		default: // tables and scans of a progressive picture
+			if i+4 > len(b) {
+				return len(b)
+			}
+			n := int(binary.BigEndian.Uint16(b[i+2:]))
+			if n < 2 || i+2+n > len(b) {
+				return len(b)
+			}
+			i += 2 + n
+		}
+	}
+	return len(b)
+}
+
+// trailing reads what stands behind the picture: phones put a second picture
+// or a short film there, with its own position and serial numbers.
+func (m *Meta) trailing(rest []byte) {
+	if len(bytes.Trim(rest, "\x00")) == 0 {
+		return
+	}
+	m.add("JPEG", "", "DataBehindImage", humanBytes(len(rest)))
+	at := bytes.Index(rest, []byte{0xFF, 0xD8, 0xFF})
+	if f := bytes.Index(rest, []byte("ftyp")); f >= 4 && (at < 0 || f-4 < at) {
+		at = f - 4
+	}
+	if at < 0 {
+		return
+	}
+	sub := readMeta("", rest[at:])
+	for _, t := range sub.Tags {
+		t.Group = "Behind:" + t.Group
+		m.Tags = append(m.Tags, t)
+	}
+	if m.GPS == nil {
+		m.GPS = sub.GPS
+	}
 }
 
 func parseJPEG(b []byte, m *Meta) {
@@ -162,6 +215,9 @@ func parseJPEG(b []byte, m *Meta) {
 			continue
 		}
 		m.Blocks = append(m.Blocks, fmt.Sprintf("%s %s", label, humanBytes(len(d))))
+	}
+	if n := len(segs); err == nil && n > 0 && segs[n-1].end < len(b) {
+		m.trailing(b[segs[n-1].end:])
 	}
 	if extXMP {
 		m.add("XMP", "", "ExtendedXMP", "present (multi-segment)")

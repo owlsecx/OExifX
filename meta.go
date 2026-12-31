@@ -57,6 +57,10 @@ type Meta struct {
 	Blocks     []string  `json:"blocks"` // container structure: "APP1 Exif 4.1 KB"
 	Warnings   []string  `json:"warnings,omitempty"`
 	Findings   []Finding `json:"findings"`
+	Grade      string    `json:"grade"`
+	Score      int       `json:"score"`
+	Unknown    bool      `json:"not_recognised,omitempty"`
+	all        []Finding // before a severity filter: the grade, exit code and policy use these
 	Scrubbable bool      `json:"scrubbable"`
 	thumb      []byte
 	nums       map[string][]float64 // numeric TIFF values by "Group:ID"
@@ -129,7 +133,11 @@ func readMeta(path string, b []byte) *Meta {
 		default:
 			m.warn("unrecognised format")
 		}
-		m.finishGPS()
+		if fix := m.GPS; fix == nil {
+			m.finishGPS()
+		} else if m.finishGPS(); m.GPS == nil {
+			m.GPS = fix
+		}
 	}()
 	if m.Width == 0 {
 		if cfg, _, err := image.DecodeConfig(bytes.NewReader(b)); err == nil {
@@ -137,5 +145,10 @@ func readMeta(path string, b []byte) *Meta {
 		}
 	}
 	m.Findings = analyze(m)
+	m.all = m.Findings
+	m.Score, m.Grade = exposure(m.all)
+	if m.Format == "" || m.Format == "ZIP" || len(m.Warnings) > 0 && len(m.Tags) == 0 && m.Width == 0 {
+		m.Unknown, m.Score, m.Grade = true, 0, "N/A"
+	}
 	return m
 }

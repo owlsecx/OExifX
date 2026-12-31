@@ -29,7 +29,7 @@ func init() {
 		{"Compare two files", "metadata added / removed / changed", uiCompare},
 		{"Extract thumbnail", "save the embedded preview", uiThumb},
 		{"Rule catalog", "what each exposure means", uiCatalog},
-		{"Export last result", "txt · md · json · csv", uiExport},
+		{"Export last result", "txt · md · json · csv · html", uiExport},
 		{"Run demo", "photo · mockup · contract (synthetic)", uiDemo},
 		{"Self-test", "parsers · scrubbers · fuzzing", func() { sectionHeader("Self-Test"); runSelfTest() }},
 	}
@@ -52,7 +52,6 @@ func mainMenu() {
 		rule()
 		c := strings.TrimLeft(prompt("Select option"), "0")
 		if c == "" {
-			clear()
 			okMsg("Goodbye.")
 			return
 		}
@@ -101,7 +100,7 @@ func uiFolder() {
 	if p == "" {
 		p = "."
 	}
-	files, warns := collect([]string{p})
+	files, warns := collect([]string{p}, false)
 	var ms []*Meta
 	for _, f := range files {
 		m, _, err := loadMeta(f)
@@ -147,7 +146,7 @@ func uiScrubFolder() {
 	if p == "" {
 		return
 	}
-	files, _ := collect([]string{p})
+	files, _ := collect([]string{p}, true)
 	info(fmt.Sprintf("%d supported file(s); cleaned copies are written next to them as *.clean.*", len(files)))
 	if !strings.HasPrefix(strings.ToLower(prompt("continue? [y/N]")), "y") {
 		return
@@ -171,7 +170,7 @@ func uiGeo() {
 	p := prompt("file or folder (blank = last result)")
 	ms := lastMetas
 	if p != "" {
-		files, _ := collect([]string{p})
+		files, _ := collect([]string{p}, false)
 		ms = nil
 		for _, f := range files {
 			if m, _, err := loadMeta(f); err == nil {
@@ -204,7 +203,7 @@ func uiGeo() {
 func uiLink() {
 	sectionHeader("Link Files (OSINT)")
 	p := prompt("folder or files")
-	files, _ := collect(strings.Fields(p))
+	files, _ := collect(strings.Fields(p), false)
 	var ms []*Meta
 	for _, f := range files {
 		if m, _, err := loadMeta(f); err == nil {
@@ -231,11 +230,8 @@ func uiPolicy() {
 		errMsg(err.Error())
 		return
 	}
-	files, _ := collect(strings.Fields(prompt("files / folder to check")))
-	var vs []violation
-	for _, f := range files {
-		vs = append(vs, p.evaluate(readMetaPath(f))...)
-	}
+	files, warns := collect(strings.Fields(prompt("files / folder to check")), false)
+	vs := p.judge(files, warns)
 	fmt.Println()
 	printViolations(vs, len(files), "")
 	if pf == "default" {
@@ -303,9 +299,9 @@ func uiExport() {
 		warnMsg("inspect something first")
 		return
 	}
-	f := prompt("format [txt|md|json|csv]")
+	f := prompt("format [txt|md|json|csv|html, blank = from the file name]")
 	out := prompt("output file (blank = stdout)")
-	s, err := render(lastMetas, f)
+	s, err := render(lastMetas, reportFormat(f, out))
 	if err != nil {
 		errMsg(err.Error())
 		return

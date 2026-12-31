@@ -43,12 +43,13 @@ func sevColor(s string) string {
 
 // Finding is one privacy exposure.
 type Finding struct {
-	RuleID   string `json:"rule_id"`
-	Severity string `json:"severity"`
-	Title    string `json:"title"`
-	Evidence string `json:"evidence"`
-	Detail   string `json:"detail,omitempty"`
-	Fix      string `json:"fix,omitempty"`
+	RuleID   string   `json:"rule_id"`
+	Severity string   `json:"severity"`
+	Title    string   `json:"title"`
+	Evidence string   `json:"evidence"`
+	Detail   string   `json:"detail,omitempty"`
+	Fix      string   `json:"fix,omitempty"`
+	parts    []string // every single piece of evidence, Evidence shows the first four
 }
 
 type ruleInfo struct{ ID, Sev, Title, Fix string }
@@ -58,6 +59,7 @@ var ruleCatalog = []ruleInfo{
 	{"META-SERIAL", SevHigh, "Device serial number / unique ID", "Serials link every photo to one physical device — scrub them."},
 	{"META-PATH", SevHigh, "Local file path with a user name", "Paths reveal user names and folder layout; scrub XMP history / templates."},
 	{"META-THUMB-MISMATCH", SevHigh, "Embedded thumbnail differs from the image", "The thumbnail may still show what was cropped or edited out — scrub it."},
+	{"META-TRAILING", SevMedium, "More data behind the image", "Phones store a second picture or a short film there; scrub to remove it."},
 	{"META-PERSON", SevMedium, "Person name (author / owner / editor)", "Remove author fields unless attribution is intended."},
 	{"META-REVISION-AUTHORS", SevMedium, "Track-change / comment authors", "Accept changes, delete comments and run document inspection, or scrub."},
 	{"META-CONTACT", SevMedium, "E-mail address in metadata", "Remove contact details from metadata."},
@@ -113,7 +115,6 @@ func worst(fs []Finding) string {
 var showAll bool
 
 func printMeta(m *Meta) {
-	score, g := exposure(m.Findings)
 	kv("File", m.Path)
 	dim := ""
 	if m.Width > 0 {
@@ -121,7 +122,11 @@ func printMeta(m *Meta) {
 	}
 	kv("Format", fmt.Sprintf("%s · %s%s", defaultStr(m.Format, "unknown"), humanBytes(int(m.Size)), dim))
 	kv("Tags", strconv.Itoa(len(m.Tags)))
-	kv("Exposure", gradeColor(g)+col(fmt.Sprintf("  (privacy score %d/100)", score), DIM))
+	if m.Unknown {
+		kv("Exposure", "no grade")
+	} else {
+		kv("Exposure", gradeColor(m.Grade)+col(fmt.Sprintf("  (privacy score %d/100)", m.Score), DIM))
+	}
 	if m.GPS != nil {
 		kv("GPS", col(m.GPS.String(), R+B))
 		kv("Map", m.GPS.MapURL())
@@ -133,9 +138,14 @@ func printMeta(m *Meta) {
 		warnMsg(w)
 	}
 	fmt.Println()
-	if len(m.Findings) == 0 {
+	if n := len(m.all) - len(m.Findings); n > 0 {
+		info(fmt.Sprintf("%d finding(s) below the chosen severity are hidden, the grade counts them", n))
+	}
+	if m.Unknown {
+		warnMsg("This file could not be read as a known format; nothing can be said about it.")
+	} else if len(m.all) == 0 {
 		okMsg("No privacy-relevant metadata found.")
-	} else {
+	} else if len(m.Findings) > 0 {
 		var rows [][]string
 		for _, f := range m.Findings {
 			rows = append(rows, []string{sevColor(f.Severity), f.RuleID, trunc(f.Evidence, 70)})
@@ -159,8 +169,12 @@ func printBatch(ms []*Meta) {
 	counts := map[string]int{}
 	gps := 0
 	for _, m := range ms {
-		w := worst(m.Findings)
-		counts[defaultStr(w, "clean")]++
+		w := worst(m.all)
+		if m.Unknown {
+			counts["not recognised"]++
+		} else {
+			counts[defaultStr(w, "clean")]++
+		}
 		if m.GPS != nil {
 			gps++
 		}
@@ -170,15 +184,14 @@ func printBatch(ms []*Meta) {
 				ids = append(ids, strings.TrimPrefix(f.RuleID, "META-"))
 			}
 		}
-		_, g := exposure(m.Findings)
-		rows = append(rows, []string{gradeColor(g), trunc(m.Path, 48), defaultStr(m.Format, "?"), strconv.Itoa(len(m.Tags)), trunc(strings.Join(ids, ","), 44)})
+		rows = append(rows, []string{gradeColor(m.Grade), trunc(m.Path, 48), defaultStr(m.Format, "?"), strconv.Itoa(len(m.Tags)), trunc(strings.Join(ids, ","), 44)})
 	}
 	table([]string{"GRADE", "FILE", "FORMAT", "TAGS", "EXPOSURES (MEDIUM+)"}, rows)
 	fmt.Println()
 	kv("Files", strconv.Itoa(len(ms)))
 	kv("With GPS", strconv.Itoa(gps))
 	var cs []string
-	for _, s := range append(sevOrder, "clean") {
+	for _, s := range append(append([]string{}, sevOrder...), "clean", "not recognised") {
 		if counts[s] > 0 {
 			cs = append(cs, fmt.Sprintf("%s %d", s, counts[s]))
 		}
@@ -213,7 +226,7 @@ func render(ms []*Meta, format string) (string, error) {
 		var b strings.Builder
 		fmt.Fprintf(&b, "# %s report\n\n", APPNAME)
 		for _, m := range ms {
-			_, g := exposure(m.Findings)
+			g := m.Grade
 			fmt.Fprintf(&b, "## `%s`\n\n- Format: %s · %d tag(s) · grade **%s**\n", m.Path, m.Format, len(m.Tags), g)
 			if m.GPS != nil {
 				fmt.Fprintf(&b, "- GPS: %s ([map](%s))\n", m.GPS, m.GPS.MapURL())
@@ -225,14 +238,19 @@ func render(ms []*Meta, format string) (string, error) {
 			b.WriteString("\n")
 		}
 		return b.String(), nil
+	case "html":
+		return exportHTML(ms), nil
 	case "", "txt", "text":
 		var b strings.Builder
 		fmt.Fprintf(&b, "%s v%s — %s\n", APPNAME, VERSION, TAGLINE)
 		for _, m := range ms {
-			_, g := exposure(m.Findings)
+			g := m.Grade
 			fmt.Fprintf(&b, "\n%s\n  format %s · %d tags · grade %s\n", m.Path, m.Format, len(m.Tags), g)
 			if m.GPS != nil {
 				fmt.Fprintf(&b, "  GPS %s  %s\n", m.GPS, m.GPS.MapURL())
+			}
+			for _, w := range m.Warnings {
+				fmt.Fprintf(&b, "  note: %s\n", w)
 			}
 			for _, f := range m.Findings {
 				fmt.Fprintf(&b, "  [%s] %s: %s\n", f.Severity, f.RuleID, f.Evidence)
@@ -245,7 +263,7 @@ func render(ms []*Meta, format string) (string, error) {
 		}
 		return b.String(), nil
 	}
-	return "", fmt.Errorf("unknown format %q (txt|md|json|csv)", format)
+	return "", fmt.Errorf("unknown format %q (txt|md|json|csv|html)", format)
 }
 
 // geoJSON maps every GPS fix as a FeatureCollection (open in any GIS / geojson.io).

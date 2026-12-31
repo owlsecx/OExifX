@@ -11,7 +11,10 @@ import (
 // ====================================================================
 
 type metaChange struct {
-	Key, Kind, Old, New string
+	Key  string `json:"key"`
+	Kind string `json:"kind"`
+	Old  string `json:"old"`
+	New  string `json:"new"`
 }
 
 func compareMeta(a, b *Meta) ([]metaChange, []string, []string) {
@@ -67,8 +70,7 @@ func compareMeta(a, b *Meta) ([]metaChange, []string, []string) {
 }
 
 func printCompare(a, b *Meta, cs []metaChange, gone, added []string) {
-	_, ga := exposure(a.Findings)
-	_, gb := exposure(b.Findings)
+	ga, gb := a.Grade, b.Grade
 	kv("A", fmt.Sprintf("%s · %s · %d tags · grade %s", a.Path, a.Format, len(a.Tags), gradeColor(ga)))
 	kv("B", fmt.Sprintf("%s · %s · %d tags · grade %s", b.Path, b.Format, len(b.Tags), gradeColor(gb)))
 	c := map[string]int{}

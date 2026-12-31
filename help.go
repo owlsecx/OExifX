@@ -118,7 +118,7 @@ var owlHelpMenu = []owlHelpItem{
 	{"9", "Compare two files: enter file A and file B (e.g. original and clean copy). Shows metadata added, removed or changed."},
 	{"10", "Extract thumbnail: enter a path. Saves the embedded preview as NAME.thumb.jpg (or .png)."},
 	{"11", "Rule catalog: what each exposure means and why it matters."},
-	{"12", "Export last result: choose txt, md, json or csv and an output file (blank = print to screen)."},
+	{"12", "Export last result: choose txt, md, json, csv or html and an output file (blank = print to screen)."},
 	{"13", "Run demo: a synthetic photo, design mock-up and contract full of metadata."},
 	{"14", "Self-test: parsers, scrubbers and fuzzing checks."},
 }

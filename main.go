@@ -25,12 +25,12 @@ package main
 
 import (
 	"bytes"
-	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 )
 
@@ -42,7 +42,7 @@ const TAGLINE = "Metadata Reader & Scrubber"
 
 const SUBLINE = "EXIF · GPS · Video/HEIC · Office · Scrub · OSINT Links · CI Policy · Compare"
 
-const VERSION = "1.0"
+const VERSION = "2.0.0"
 
 const AUTHOR = "khaled.s.haddad"
 
@@ -102,15 +102,19 @@ OSINT / CI / COMPARE:
   --compare A B       What changed in the metadata between two files
 
 OUTPUT:
-  --format FMT        txt | md | json | csv   (default: coloured report)
+  --format FMT        txt | md | json | csv | html (default: from the ending of
+                      --output, else a coloured report); --link, --compare and
+                      --policy write txt, json or html
   --output FILE       Write the report to FILE
   --demo              Synthetic photo, mockup and contract
   --selftest          Parser / scrubber / fuzz regression suite
   --no-color          Disable colours
   --version           Print version
+  --help              Show this help
 
 EXIT CODES:
-  0 nothing HIGH or above · 1 error · 3 HIGH exposure (GPS, serials, user paths …)
+  0 nothing HIGH or above · 1 error, or no file of a known format
+  3 HIGH exposure (GPS, serials, user paths …) or a policy violation
 
 EXAMPLES:
   OExifX IMG_0042.jpg
@@ -145,12 +149,24 @@ func main() { os.Exit(run()) }
 
 func failMsg(err error) int { errMsg(err.Error()); return 1 }
 
-func readMetaPath(p string) *Meta {
-	m, _, err := loadMeta(p)
-	if err != nil {
-		return &Meta{Path: p}
+// judge checks files; one that cannot be opened is a violation too.
+func (p *policy) judge(files, warns []string) []violation {
+	var vs []violation
+	for _, w := range warns {
+		vs = append(vs, violation{"", "UNREADABLE", "error", w})
 	}
-	return m
+	for _, f := range files {
+		m, _, err := loadMeta(f)
+		if err != nil {
+			vs = append(vs, violation{f, "UNREADABLE", "error", err.Error()})
+			continue
+		}
+		vs = append(vs, p.evaluate(m)...)
+	}
+	if len(files) == 0 {
+		vs = append(vs, violation{"", "UNREADABLE", "error", "no file to check"})
+	}
+	return vs
 }
 
 func run() int {
@@ -229,10 +245,12 @@ func run() int {
 			return failMsg(err)
 		}
 		cs, gone, added := compareMeta(ma, mb)
-		if *format == "json" {
-			b, _ := json.MarshalIndent(map[string]any{"a": ma.Path, "b": mb.Path, "changes": cs, "exposures_gone": gone, "exposures_new": added}, "", "  ")
-			writeOut(string(b)+"\n", *output)
-		} else {
+		done, err := special(*format, *output, map[string]any{"a": ma.Path, "b": mb.Path, "changes": cs, "exposures_gone": gone, "exposures_new": added},
+			"metadata compare", [][2]string{{"A", ma.Path + " · grade " + ma.Grade}, {"B", mb.Path + " · grade " + mb.Grade}}, compareParts(cs, gone, added))
+		if err != nil {
+			return failMsg(err)
+		}
+		if !done {
 			banner()
 			sectionHeader("Metadata Compare")
 			printCompare(ma, mb, cs, gone, added)
@@ -242,7 +260,8 @@ func run() int {
 		}
 		return 0
 	}
-	files, warns := collect(paths)
+	files, warns := collect(paths, *doScrub)
+	missing := append([]string{}, warns...)
 	if *out != "" && len(files) != 1 {
 		errMsg("--out needs exactly one input file")
 		return 1
@@ -252,7 +271,13 @@ func run() int {
 			banner()
 			sectionHeader("Scrub")
 		}
-		bad := 0
+		bad := len(warns)
+		for _, w := range warns {
+			fmt.Fprintln(os.Stderr, w)
+		}
+		if len(files) == 0 {
+			return failMsg(errors.New("nothing to scrub"))
+		}
 		for _, f := range files {
 			after, r, err := scrubFile(f, *out, *inPlace)
 			if err != nil {
@@ -288,6 +313,9 @@ func run() int {
 			warns = append(warns, err.Error())
 			continue
 		}
+		if len(m.Tags) == 0 && m.Unknown {
+			warns = append(warns, f+": not a format this tool reads")
+		}
 		var keep []Finding
 		for _, x := range m.Findings {
 			if sevRank[x.Severity] >= sevRank[ms] {
@@ -314,18 +342,17 @@ func run() int {
 		if err != nil {
 			return failMsg(err)
 		}
-		var vs []violation
-		for _, m := range metas {
-			// policies judge the full findings, not the --min-sev view
-			full := readMetaPath(m.Path)
-			vs = append(vs, p.evaluate(full)...)
-		}
-		f := *format
-		if f == "" {
+		vs := p.judge(files, missing)
+		if *format == "github" || *format == "plain" && *output == "" {
+			printViolations(vs, len(files), *format)
+		} else if done, err := special(*format, *output, map[string]any{"policy": p.source, "files": len(files), "violations": vs}, "publishing policy",
+			[][2]string{{"Policy", p.source}, {"Files", strconv.Itoa(len(files))}}, policyParts(vs)); err != nil {
+			return failMsg(err)
+		} else if !done {
 			banner()
 			sectionHeader("Publishing Policy — " + p.source)
+			printViolations(vs, len(files), "")
 		}
-		printViolations(vs, len(metas), f)
 		for _, v := range vs {
 			if v.Level == "error" {
 				return 3
@@ -335,10 +362,15 @@ func run() int {
 	}
 	if *link {
 		groups, tl := linkFiles(metas)
-		if *format == "json" {
-			b, _ := json.MarshalIndent(map[string]any{"files": len(metas), "links": groups, "timeline": tl}, "", "  ")
-			writeOut(string(b)+"\n", *output)
-		} else {
+		if len(metas) == 0 {
+			return failMsg(errors.New("no readable file"))
+		}
+		done, err := special(*format, *output, map[string]any{"files": len(metas), "links": groups, "timeline": tl}, "links between files",
+			[][2]string{{"Files", strconv.Itoa(len(metas))}}, linkParts(groups, tl))
+		if err != nil {
+			return failMsg(err)
+		}
+		if !done {
 			banner()
 			printLinks(groups, tl, len(metas))
 		}
@@ -374,7 +406,7 @@ func run() int {
 			warnMsg(w)
 		}
 	} else {
-		s, err := render(metas, *format)
+		s, err := render(metas, reportFormat(*format, *output))
 		if err != nil {
 			errMsg(err.Error())
 			return 1
@@ -391,9 +423,14 @@ func run() int {
 		return 1
 	}
 	for _, m := range metas {
-		if sevRank[worst(m.Findings)] >= sevRank[SevHigh] {
+		if sevRank[worst(m.all)] >= sevRank[SevHigh] {
 			return 3
 		}
 	}
-	return 0
+	for _, m := range metas {
+		if !m.Unknown {
+			return 0
+		}
+	}
+	return 1 // nothing was a format this tool reads
 }

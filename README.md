@@ -4,16 +4,16 @@
 EXIF · GPS · XMP · IPTC · PDF · Office · HEIC/MP4 · Scrub · Grade</p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Platform-Linux-0a0a0a?style=flat-square&labelColor=b30000" alt="Platform Linux"/>
-  <img src="https://img.shields.io/badge/Category-OForensics-0a0a0a?style=flat-square&labelColor=b30000" alt="Category OForensics"/>
-  <img src="https://img.shields.io/badge/License-GPL--3.0--only-0a0a0a?style=flat-square&labelColor=b30000" alt="License GPL-3.0-only"/>
-  <img src="https://img.shields.io/badge/Go-1.22%2B-0a0a0a?style=flat-square&labelColor=b30000" alt="Go 1.22+"/>
-  <img src="https://img.shields.io/badge/OwlSec-Toolkit-0a0a0a?style=flat-square&labelColor=b30000" alt="OwlSec Toolkit"/>
-  <img src="https://img.shields.io/badge/Version-1.0-0a0a0a?style=flat-square&labelColor=b30000" alt="Version 1.0"/>
+  <img src="https://img.shields.io/badge/Platform-Linux-0a0a0a?style=flat-square&labelColor=b30000"/>
+  <img src="https://img.shields.io/badge/Category-OForensics-0a0a0a?style=flat-square&labelColor=b30000"/>
+  <img src="https://img.shields.io/badge/License-GPL--3.0--only-0a0a0a?style=flat-square&labelColor=b30000"/>
+  <img src="https://img.shields.io/badge/Go-1.22%2B-0a0a0a?style=flat-square&labelColor=b30000"/>
+  <img src="https://img.shields.io/badge/OwlSec-Toolkit-0a0a0a?style=flat-square&labelColor=b30000"/>
+  <img src="https://img.shields.io/badge/Version-2.0.0-0a0a0a?style=flat-square&labelColor=b30000"/>
 </p>
 
 <p align="center">
-  <a href="https://github.com/owlsecx/OExifX/releases/tag/v1.0"><b>⬇️ Download v1.0</b></a> ·
+  <a href="https://github.com/owlsecx/OExifX/releases/tag/v2.0.0"><b>⬇️ Download v2.0.0</b></a> ·
   <a href="https://owlsec.org"><b>owlsec.org</b></a>
 </p>
 
@@ -71,9 +71,11 @@ OExifX.
   with GitHub `::error` annotations
 - **Compare** — show exactly what metadata changed between two files
 - **GeoJSON export** and embedded-thumbnail extraction
-- **Reports** as `txt`, `md`, `json` or `csv`
+- **Reports** as `txt`, `md`, `json`, `csv` or `html`
 - **Interactive menu** with an in-app help page, a demo and a self-test
 - Standard library only — no third-party modules, a single static binary
+- **Second pictures and films** that phones store behind a JPEG are read and scrubbed too
+- A file that is no known format gets no grade, and the policy gate fails when it cannot look
 
 ---
 
@@ -87,7 +89,7 @@ OExifX.
 ## 📥 Install / Download
 
 **Prebuilt Linux x86-64 binary** — download `OExifX` from the
-[v1.0 release](https://github.com/owlsecx/OExifX/releases/tag/v1.0):
+[v2.0.0 release](https://github.com/owlsecx/OExifX/releases/tag/v2.0.0):
 
 ```bash
 chmod +x OExifX
@@ -138,6 +140,9 @@ OExifX --compare before.jpg after.jpg
 
 # see it work on synthetic files
 OExifX --demo
+
+# one self-contained page
+OExifX ./trip --output trip.html
 ```
 
 Run `OExifX --help` for every flag. Exit codes: `0` clean, `1` error, `3` HIGH exposure.
@@ -171,6 +176,8 @@ collect.go     folder walking and metadata loading
 tui.go         interactive menu and screens
 help.go        in-app help pages
 selftest.go    synthetic sample builders, demo and self-tests
+html.go         parts of the HTML page
+report_html.go  HTML report and output formats
 ```
 
 ---

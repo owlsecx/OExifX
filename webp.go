@@ -37,8 +37,8 @@ func parseWebP(b []byte, m *Meta) {
 		switch c.id {
 		case "VP8X":
 			if len(c.data) >= 10 {
-				m.Width = 1 + int(c.data[4]) | int(c.data[5])<<8 | int(c.data[6])<<16
-				m.Height = 1 + int(c.data[7]) | int(c.data[8])<<8 | int(c.data[9])<<16
+				m.Width = 1 + (int(c.data[4]) | int(c.data[5])<<8 | int(c.data[6])<<16)
+				m.Height = 1 + (int(c.data[7]) | int(c.data[8])<<8 | int(c.data[9])<<16)
 			}
 		case "EXIF":
 			d := c.data

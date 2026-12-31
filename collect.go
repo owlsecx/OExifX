@@ -16,7 +16,8 @@ var mediaExt = set(".jpg", ".jpeg", ".jpe", ".png", ".webp", ".gif", ".tif", ".t
 	".docm", ".xlsm", ".pptm", ".odt", ".ods", ".odp", ".odg", ".heic", ".heif", ".dng", ".avif",
 	".mp4", ".m4v", ".mov", ".m4a", ".3gp", ".qt")
 
-func collect(paths []string) ([]string, []string) {
+// collect lists the files; skipClean leaves out the copies --scrub made before.
+func collect(paths []string, skipClean bool) ([]string, []string) {
 	var files, warns []string
 	for _, p := range paths {
 		fi, err := os.Stat(p)
@@ -36,7 +37,7 @@ func collect(paths []string) ([]string, []string) {
 			if d.IsDir() && q != p && strings.HasPrefix(d.Name(), ".") {
 				return filepath.SkipDir
 			}
-			if d.Type().IsRegular() && in(mediaExt, filepath.Ext(q)) && !strings.Contains(filepath.Base(q), ".clean.") {
+			if d.Type().IsRegular() && in(mediaExt, filepath.Ext(q)) && !(skipClean && strings.Contains(filepath.Base(q), ".clean.")) {
 				files = append(files, q)
 			}
 			return nil

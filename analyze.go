@@ -85,6 +85,8 @@ func analyze(m *Meta) []Finding {
 			hit("META-HISTORY", short)
 		case in(companyTags, n) && !placeholder(v):
 			hit("META-COMPANY", short)
+		case n == "DataBehindImage":
+			hit("META-TRAILING", v)
 		case n == "MakerNote":
 			hit("META-MAKERNOTE", v)
 		case n == "IncrementalUpdates":
@@ -136,7 +138,9 @@ func analyze(m *Meta) []Finding {
 			if len(a.ev) > 4 {
 				ev = strings.Join(a.ev[:4], " · ") + fmt.Sprintf(" · +%d more", len(a.ev)-4)
 			}
-			out = append(out, newFinding(r.ID, ev, detail))
+			f := newFinding(r.ID, ev, detail)
+			f.parts = a.ev
+			out = append(out, f)
 		}
 	}
 	if out == nil {
